@@ -112,5 +112,42 @@ service cloud.firestore {
       // Page visit activity log
       allow read, write: if true;
     }
+
+    // 11. Live Stream Control Plane (non-secret broadcast config synced with GitHub Actions)
+    function isValidLiveStreamConfig() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['streamEnabled', 'updatedAt'])
+        && data.streamEnabled is bool
+        && data.updatedAt is string
+        && (!('videoId' in data) || (data.videoId is string && data.videoId.size() <= 32))
+        && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 300))
+        && (!('dwellSeconds' in data) || (data.dwellSeconds is number && data.dwellSeconds >= 3 && data.dwellSeconds <= 30))
+        && (!('cooldownSeconds' in data) || (data.cooldownSeconds is number && data.cooldownSeconds >= 0 && data.cooldownSeconds <= 120));
+    }
+
+    match /LiveStreamConfig/{configId} {
+      // Public read so the headless Chromium globe overlay subscribes without login
+      allow read: if true;
+      // Only authenticated admin (or Firebase Admin SDK in GitHub Actions) can write
+      allow create, update: if isSignedIn() && isAdmin() && isValidLiveStreamConfig();
+      allow delete: if isSignedIn() && isAdmin();
+    }
+
+    // 12. Real-Time YouTube Live Chat Queue bridged from GitHub Actions without API key
+    function isValidLiveChatItem() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['authorName', 'messageText', 'createdAtMs'])
+        && data.authorName is string && data.authorName.size() <= 120
+        && data.messageText is string && data.messageText.size() <= 500
+        && data.createdAtMs is number;
+    }
+
+    match /LiveChatQueue/{msgId} {
+      // Public read so the 3D globe zooms instantly on incoming viewer messages
+      allow read: if true;
+      // Only authenticated admin (or Firebase Admin SDK in GitHub Actions) can push chat events
+      allow create, update: if isSignedIn() && isAdmin() && isValidLiveChatItem();
+      allow delete: if isSignedIn() && isAdmin();
+    }
   }
 }

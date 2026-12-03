@@ -355,6 +355,44 @@
         }
       },
       "required": ["visitorId", "path", "date", "timestamp"]
+    },
+    "LiveStreamConfig": {
+      "title": "Live Stream Config",
+      "description": "Non-secret broadcast settings and YouTube Live Video ID synced between web UI and GitHub Actions cloud streamer.",
+      "type": "object",
+      "properties": {
+        "videoId": { "type": "string", "description": "11-character YouTube Live Video ID." },
+        "videoUrl": { "type": "string", "description": "YouTube Live Watch URL." },
+        "broadcastTitle": { "type": "string" },
+        "channelTitle": { "type": "string" },
+        "streamEnabled": { "type": "boolean", "description": "Whether the 24/7 GitHub Actions cloud streamer should continue running and self-chaining." },
+        "dwellSeconds": { "type": "number" },
+        "cooldownSeconds": { "type": "number" },
+        "autoTour": { "type": "boolean" },
+        "showChatTicker": { "type": "boolean" },
+        "workerStatus": { "type": "string", "enum": ["idle", "streaming", "chat-only", "stopped", "error"] },
+        "workerHeartbeatAt": { "type": "string", "format": "date-time" },
+        "workerMessage": { "type": "string" },
+        "chatMessagesBridged": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["streamEnabled", "updatedAt"]
+    },
+    "LiveChatQueueItem": {
+      "title": "Live Chat Queue Item",
+      "description": "YouTube Live viewer comment pushed by the zero-API-key chat bridge into Firestore for instant globe zoom.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorAvatar": { "type": "string" },
+        "messageText": { "type": "string" },
+        "videoId": { "type": "string" },
+        "source": { "type": "string", "enum": ["youtube-nokey", "admin-test"] },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["authorName", "messageText", "createdAtMs"]
     }
   },
   "firestore": {
@@ -393,6 +431,14 @@
     "/VisitorEvents/{eventId}": {
       "schema": "VisitorEvent",
       "description": "Individual visitor event logs."
+    },
+    "/LiveStreamConfig/{configId}": {
+      "schema": "LiveStreamConfig",
+      "description": "Active broadcast configuration synced with GitHub Actions 24/7 cloud streamer."
+    },
+    "/LiveChatQueue/{msgId}": {
+      "schema": "LiveChatQueueItem",
+      "description": "Real-time YouTube Live chat comments bridged into Firestore without any API key."
     }
   }
 }

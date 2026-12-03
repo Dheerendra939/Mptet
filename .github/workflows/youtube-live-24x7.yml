@@ -1,0 +1,160 @@
+name: 24/7 Cloud YouTube Live Globe Streamer
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Run full RTMP video stream + chat bridge, or chat bridge only'
+        required: true
+        default: 'stream_and_chat'
+        type: choice
+        options:
+          - stream_and_chat
+          - chat_only
+      video_id:
+        description: 'Optional YouTube Live 11-char Video ID (overrides or initializes Firestore)'
+        required: false
+        default: ''
+      stream_page_url:
+        description: 'Live hosted Globe URL to capture (clean OBS mode)'
+        required: false
+        default: 'https://mockia.in/?obs=1'
+      auto_chain:
+        description: 'Automatically chain next 5h 30m run for 24/7 cloud uptime'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: youtube-live-globe-24x7
+  cancel-in-progress: false
+
+jobs:
+  cloud_broadcast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install headless display, Chromium, and FFmpeg (when streaming video)
+        if: ${{ inputs.mode != 'chat_only' }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            xvfb \
+            ffmpeg \
+            chromium-browser || sudo apt-get install -y --no-install-recommends xvfb ffmpeg chromium
+
+      - name: Run Zero-API-Key Chat Bridge + 24/7 Cloud RTMP Stream
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MOCKIA_13086 || secrets.FIREBASE_SERVICE_ACCOUNT }}
+          YOUTUBE_STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
+          YOUTUBE_VIDEO_ID: ${{ inputs.video_id }}
+          STREAM_PAGE_URL: ${{ inputs.stream_page_url || 'https://mockia.in/?obs=1' }}
+          WORKER_MODE: ${{ inputs.mode == 'chat_only' && 'chat-only' || 'streaming' }}
+          MAX_RUNTIME_SECONDS: '19500'
+          STOP_SIGNAL_FILE: '/tmp/cloud-stream-stop'
+        run: |
+          rm -f "$STOP_SIGNAL_FILE"
+
+          if [ "$WORKER_MODE" = "chat-only" ]; then
+            echo "Running Zero-API-Key YouTube Live Chat -> Firebase Bridge only..."
+            node scripts/youtube-chat-bridge.mjs
+            exit 0
+          fi
+
+          if [ -z "$YOUTUBE_STREAM_KEY" ]; then
+            echo "ERROR: YOUTUBE_STREAM_KEY secret is not set in GitHub Repository Secrets."
+            echo "Add YOUTUBE_STREAM_KEY in GitHub -> Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+          # 1. Start Zero-API-Key YouTube Live Chat -> Firestore Bridge in background
+          node scripts/youtube-chat-bridge.mjs &
+          BRIDGE_PID=$!
+
+          # 2. Start virtual 1280x720 HD display
+          Xvfb :99 -screen 0 1280x720x24 -ac +extension GLX +render -noreset &
+          XVFB_PID=$!
+          export DISPLAY=:99
+          sleep 2
+
+          # 3. Launch Chromium in fullscreen kiosk mode pointed at Firebase-hosted 3D Globe
+          CHROME_BIN=$(command -v chromium-browser || command -v chromium || command -v google-chrome)
+          "$CHROME_BIN" \
+            --no-sandbox \
+            --disable-dev-shm-usage \
+            --disable-infobars \
+            --kiosk \
+            --window-size=1280,720 \
+            --window-position=0,0 \
+            --use-gl=angle \
+            --use-angle=swiftshader \
+            --enable-webgl \
+            --ignore-gpu-blocklist \
+            --autoplay-policy=no-user-gesture-required \
+            "$STREAM_PAGE_URL" &
+          CHROME_PID=$!
+          sleep 6
+
+          # 4. Stream Xvfb display + silent stereo AAC track to YouTube Live RTMPS
+          ffmpeg -hide_banner -loglevel warning \
+            -thread_queue_size 512 -f x11grab -framerate 24 -video_size 1280x720 -i :99.0 \
+            -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 \
+            -c:v libx264 -preset veryfast -tune zerolatency \
+            -b:v 3000k -maxrate 3000k -bufsize 6000k \
+            -pix_fmt yuv420p -g 48 \
+            -c:a aac -b:a 128k -ar 44100 \
+            -f flv "rtmps://a.rtmps.youtube.com/live2/${YOUTUBE_STREAM_KEY}" &
+          FFMPEG_PID=$!
+
+          # 5. Monitor until bridge finishes (5h 25m shift or Stop toggled in Firebase)
+          while kill -0 "$BRIDGE_PID" 2>/dev/null; do
+            if [ -f "$STOP_SIGNAL_FILE" ]; then
+              echo "Stop signal received from Firebase dashboard."
+              break
+            fi
+            if ! kill -0 "$FFMPEG_PID" 2>/dev/null; then
+              echo "FFmpeg exited, restarting RTMP pipeline..."
+              sleep 3
+              ffmpeg -hide_banner -loglevel warning \
+                -thread_queue_size 512 -f x11grab -framerate 24 -video_size 1280x720 -i :99.0 \
+                -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 \
+                -c:v libx264 -preset veryfast -tune zerolatency \
+                -b:v 3000k -maxrate 3000k -bufsize 6000k \
+                -pix_fmt yuv420p -g 48 \
+                -c:a aac -b:a 128k -ar 44100 \
+                -f flv "rtmps://a.rtmps.youtube.com/live2/${YOUTUBE_STREAM_KEY}" &
+              FFMPEG_PID=$!
+            fi
+            sleep 10
+          done
+
+          kill "$FFMPEG_PID" "$CHROME_PID" "$XVFB_PID" "$BRIDGE_PID" 2>/dev/null || true
+
+      - name: Self-Chain Next 24/7 Cloud Shift (unless stopped in Firebase)
+        if: ${{ always() && inputs.auto_chain != false }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STOP_SIGNAL_FILE: '/tmp/cloud-stream-stop'
+        run: |
+          if [ -f "$STOP_SIGNAL_FILE" ]; then
+            echo "Stream was stopped by user in Firebase — skipping auto-chain."
+            exit 0
+          fi
+          echo "Triggering next seamless 24/7 shift..."
+          curl -sS -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/youtube-live-24x7.yml/dispatches" \
+            -d "{\"ref\":\"${GITHUB_REF_NAME}\",\"inputs\":{\"mode\":\"${{ inputs.mode || 'stream_and_chat' }}\",\"video_id\":\"${{ inputs.video_id }}\",\"stream_page_url\":\"${{ inputs.stream_page_url || 'https://mockia.in/?obs=1' }}\",\"auto_chain\":\"true\"}}"

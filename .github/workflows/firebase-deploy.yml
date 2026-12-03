@@ -28,8 +28,6 @@ jobs:
         run: npm ci
 
       - name: Build Applet
-        env:
-          VITE_RAZORPAY_KEY_ID: ${{ secrets.VITE_RAZORPAY_KEY_ID || 'rzp_test_SqPoGL5YHv2fKo' }}
         run: npm run build
 
       - name: Deploy to Firebase Hosting
