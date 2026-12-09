@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -49,6 +49,7 @@ interface GlobeBroadcastHudProps {
   autoRotate: boolean;
   demoTour: boolean;
   controlsCollapsed: boolean;
+  isObsMode?: boolean;
   dwellProgressPct: number;
   onToggleAutoRotate: () => void;
   onToggleDemoTour: () => void;
@@ -69,6 +70,7 @@ export const GlobeBroadcastHud: React.FC<GlobeBroadcastHudProps> = ({
   autoRotate,
   demoTour,
   controlsCollapsed,
+  isObsMode = false,
   dwellProgressPct,
   onToggleAutoRotate,
   onToggleDemoTour,
@@ -82,6 +84,22 @@ export const GlobeBroadcastHud: React.FC<GlobeBroadcastHudProps> = ({
   const [showDropdown, setShowDropdown] = useState(false);
   const [showChatDrawer, setShowChatDrawer] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [isPortrait, setIsPortrait] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('layout') === 'vertical' || window.innerHeight > window.innerWidth;
+  });
+
+  useEffect(() => {
+    const onResize = () => {
+      const params = new URLSearchParams(window.location.search);
+      setIsPortrait(params.get('layout') === 'vertical' || window.innerHeight > window.innerWidth);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const isVerticalBroadcast = isObsMode && isPortrait;
 
   const suggestions = useMemo(() => {
     if (!inputText.trim()) return [];
@@ -118,60 +136,86 @@ export const GlobeBroadcastHud: React.FC<GlobeBroadcastHudProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between">
-      {/* Top Bar Contract: 3 clean zones — Brand | World Population | YouTube Connect CTA */}
-      <header className="pointer-events-auto flex items-center justify-between gap-4 sm:gap-8 px-4 sm:px-7 py-3.5 bg-[#070f1f]/90 border-b border-white/10">
-        {/* Zone 1: Single-line Brand Wordmark */}
-        <button
-          type="button"
-          onClick={onResetView}
-          className="text-base sm:text-lg font-bold tracking-tight text-white hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          Mockia Globe
-        </button>
-
-        {/* Zone 2: Live World Population Center Readout */}
-        <div className="flex items-center gap-3 sm:gap-5 min-w-0">
-          <div className="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-3">
-            <span className="text-[11px] sm:text-xs font-medium text-slate-400 whitespace-nowrap">
-              World Population
-            </span>
-            <span className="font-mono tabular-nums text-lg sm:text-2xl font-bold tracking-tight text-white">
-              {worldSnapshot.totalPopulation.toLocaleString()}
-            </span>
+      {/* Top Bar: Clean Vertical 9:16 Broadcast Header vs Standard 3-Zone Top Bar */}
+      {isVerticalBroadcast ? (
+        <header className="pointer-events-none px-5 pt-16 pb-4 bg-gradient-to-b from-[#050b16]/95 via-[#050b16]/75 to-transparent text-center">
+          <div className="text-xs font-semibold uppercase tracking-[0.22em] text-amber-300">
+            World Live Population
           </div>
-          <div className="hidden lg:flex items-center gap-2 text-xs text-slate-400 whitespace-nowrap">
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-emerald-400">
+          <div className="mt-1 font-mono tabular-nums text-4xl font-extrabold tracking-tight text-white">
+            {worldSnapshot.totalPopulation.toLocaleString()}
+          </div>
+          <div className="mt-1.5 flex items-center justify-center gap-2 text-xs text-slate-300">
+            <span className="font-mono tabular-nums font-semibold text-emerald-400">
               +{worldSnapshot.netToday.toLocaleString()} today
             </span>
             <span aria-hidden="true">·</span>
-            <span>Comment a country in live chat to zoom</span>
+            <span>Comment your country name to zoom!</span>
           </div>
-        </div>
-
-        {/* Zone 3: 1 Primary Action — YouTube Live Credentials Page */}
-        <div className="flex items-center shrink-0">
+        </header>
+      ) : (
+        <header className="pointer-events-auto flex items-center justify-between gap-4 sm:gap-8 px-4 sm:px-7 py-3.5 bg-[#070f1f]/90 border-b border-white/10">
+          {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
-            onClick={onOpenConnectPage}
-            className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              ytStatus.connected
-                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-            }`}
+            onClick={onResetView}
+            className="text-base sm:text-lg font-bold tracking-tight text-white hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Radio className="w-3.5 h-3.5 shrink-0" />
-            <span>{ytStatus.connected ? 'YouTube Live Connected' : 'Connect YouTube Live'}</span>
+            Mockia Globe
           </button>
-        </div>
-      </header>
 
-      {/* Active Country Spotlight Overlay (Top-Left below header, never occluding center globe) */}
-      <div className="flex-1 relative px-4 sm:px-7 pt-4">
+          {/* Zone 2: Live World Population Center Readout */}
+          <div className="flex items-center gap-3 sm:gap-5 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-3">
+              <span className="text-[11px] sm:text-xs font-medium text-slate-400 whitespace-nowrap">
+                World Population
+              </span>
+              <span className="font-mono tabular-nums text-lg sm:text-2xl font-bold tracking-tight text-white">
+                {worldSnapshot.totalPopulation.toLocaleString()}
+              </span>
+            </div>
+            <div className="hidden lg:flex items-center gap-2 text-xs text-slate-400 whitespace-nowrap">
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums text-emerald-400">
+                +{worldSnapshot.netToday.toLocaleString()} today
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Comment a country in live chat to zoom</span>
+            </div>
+          </div>
+
+          {/* Zone 3: 1 Primary Action — YouTube Live Credentials Page (hidden in clean OBS mode) */}
+          {!isObsMode && (
+            <div className="flex items-center shrink-0">
+              <button
+                type="button"
+                onClick={onOpenConnectPage}
+                className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  ytStatus.connected
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                }`}
+              >
+                <Radio className="w-3.5 h-3.5 shrink-0" />
+                <span>{ytStatus.connected ? 'YouTube Live Connected' : 'Connect YouTube Live'}</span>
+              </button>
+            </div>
+          )}
+        </header>
+      )}
+
+      {/* Active Country Spotlight Overlay */}
+      <div
+        className={`flex-1 relative px-4 sm:px-7 ${
+          isVerticalBroadcast ? 'pt-2 flex flex-col items-center justify-start' : 'pt-4'
+        }`}
+      >
         {focusedCountry && countrySnapshot && (
           <aside
             aria-live="polite"
-            className="pointer-events-auto w-full max-w-sm bg-[#091326]/92 border border-white/12 rounded-xl p-5 shadow-2xl transition-opacity duration-200"
+            className={`pointer-events-auto w-full bg-[#091326]/92 border border-white/12 rounded-xl shadow-2xl transition-opacity duration-200 ${
+              isVerticalBroadcast ? 'max-w-[92%] p-4' : 'max-w-sm p-5'
+            }`}
           >
             {/* Viewer Chat Request Attribution */}
             {activeRequest && (activeRequest.source === 'youtube' || activeRequest.source === 'simulator') && (
@@ -225,14 +269,16 @@ export const GlobeBroadcastHud: React.FC<GlobeBroadcastHudProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={onResetView}
-                aria-label="Close country spotlight"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              {!isObsMode && (
+                <button
+                  type="button"
+                  onClick={onResetView}
+                  aria-label="Close country spotlight"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             {/* Live Ticking Population Hero Number */}
@@ -346,7 +392,8 @@ export const GlobeBroadcastHud: React.FC<GlobeBroadcastHudProps> = ({
         )}
       </div>
 
-      {/* Unified Collapsible Bottom Control Dock */}
+      {/* Unified Collapsible Bottom Control Dock (hidden completely in clean OBS mode) */}
+      {!isObsMode && (
       <div className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-20 w-[min(920px,94vw)] flex flex-col items-center">
         {/* Collapse / Expand Lip Toggle */}
         <button
@@ -585,6 +632,7 @@ export const GlobeBroadcastHud: React.FC<GlobeBroadcastHudProps> = ({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

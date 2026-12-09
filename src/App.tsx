@@ -446,6 +446,7 @@ export default function App() {
         autoRotate={autoRotate}
         demoTour={demoTour}
         controlsCollapsed={controlsCollapsed}
+        isObsMode={isObsCleanModeParam()}
         dwellProgressPct={dwellProgressPct}
         onToggleAutoRotate={() => setAutoRotate((v) => !v)}
         onToggleDemoTour={() => setDemoTour((v) => !v)}

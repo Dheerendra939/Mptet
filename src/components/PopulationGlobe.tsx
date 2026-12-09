@@ -36,6 +36,14 @@ const _color = new THREE.Color();
 
 const OVERVIEW_DISTANCE = 3.05;
 
+function getPortraitDistanceScale(aspect: number, isZoomed: boolean): number {
+  if (aspect >= 1) return 1;
+  // On 9:16 vertical screens (aspect ~0.5625), back the camera up so Earth fits cleanly inside horizontal edges
+  return isZoomed
+    ? Math.min(1.52, 0.86 / Math.max(0.48, aspect))
+    : Math.min(1.88, 1.06 / Math.max(0.48, aspect));
+}
+
 function detectSoftwareWebGL(): boolean {
   try {
     const probeCanvas = document.createElement('canvas');
@@ -160,13 +168,17 @@ export const PopulationGlobe: React.FC<PopulationGlobeProps> = ({
   });
 
   const highlightUpdaterRef = useRef<((country: CountryData | null) => void) | null>(null);
+  const aspectRef = useRef<number>(
+    typeof window !== 'undefined' ? window.innerWidth / Math.max(1, window.innerHeight) : 16 / 9
+  );
 
   // React to focusedCountry updates smoothly
   useEffect(() => {
     if (focusedCountry) {
       const dir = latLngToVector3(focusedCountry.lat, focusedCountry.lng, 1, new THREE.Vector3()).normalize();
       flightRef.current.targetDir.copy(dir);
-      flightRef.current.targetDist = getOptimalCameraDistance(focusedCountry);
+      flightRef.current.targetDist =
+        getOptimalCameraDistance(focusedCountry) * getPortraitDistanceScale(aspectRef.current, true);
       flightRef.current.active = true;
       highlightUpdaterRef.current?.(focusedCountry);
     } else {
@@ -178,7 +190,7 @@ export const PopulationGlobe: React.FC<PopulationGlobeProps> = ({
   useEffect(() => {
     if (resetSignal === 0) return;
     flightRef.current.targetDir.set(0.25, 0.32, 0.91).normalize();
-    flightRef.current.targetDist = OVERVIEW_DISTANCE;
+    flightRef.current.targetDist = OVERVIEW_DISTANCE * getPortraitDistanceScale(aspectRef.current, false);
     flightRef.current.active = true;
     highlightUpdaterRef.current?.(null);
   }, [resetSignal]);
@@ -224,13 +236,12 @@ export const PopulationGlobe: React.FC<PopulationGlobeProps> = ({
     pmremGenerator.dispose();
 
     // Camera
-    const camera = new THREE.PerspectiveCamera(
-      40,
-      (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight),
-      0.08,
-      100
-    );
-    camera.position.set(0.75, 0.95, 2.85);
+    const initialAspect =
+      (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
+    aspectRef.current = initialAspect;
+    const camera = new THREE.PerspectiveCamera(40, initialAspect, 0.08, 100);
+    const initialDist = OVERVIEW_DISTANCE * getPortraitDistanceScale(initialAspect, false);
+    camera.position.set(0.25, 0.32, 0.91).normalize().multiplyScalar(initialDist);
 
     // OrbitControls
     const controls = new OrbitControls(camera, canvas);
@@ -238,7 +249,7 @@ export const PopulationGlobe: React.FC<PopulationGlobeProps> = ({
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.minDistance = 1.28;
-    controls.maxDistance = 4.6;
+    controls.maxDistance = 7.5;
     controls.rotateSpeed = 0.65;
     controls.zoomSpeed = 0.85;
     controls.target.set(0, 0, 0);
@@ -488,7 +499,9 @@ export const PopulationGlobe: React.FC<PopulationGlobeProps> = ({
     const handleResize = () => {
       const w = container.clientWidth || window.innerWidth;
       const h = Math.max(1, container.clientHeight || window.innerHeight);
-      camera.aspect = w / h;
+      const nextAspect = w / h;
+      aspectRef.current = nextAspect;
+      camera.aspect = nextAspect;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
@@ -558,9 +571,9 @@ export const PopulationGlobe: React.FC<PopulationGlobeProps> = ({
         if (angle < 0.004 && Math.abs(nextDist - flightRef.current.targetDist) < 0.006) {
           flightRef.current.active = false;
         }
-      } else if (autoRotateRef.current && !isSoftwareGl) {
+      } else if (autoRotateRef.current) {
         // Gentle idle orbital rotation when watching globe overview
-        const rotAngle = 0.085 * delta;
+        const rotAngle = (isSoftwareGl ? 0.065 : 0.085) * delta;
         const cosA = Math.cos(rotAngle);
         const sinA = Math.sin(rotAngle);
         const x = camera.position.x;

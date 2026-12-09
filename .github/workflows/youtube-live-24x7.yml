@@ -19,6 +19,14 @@ on:
         description: 'Live hosted Globe URL to capture (clean OBS mode)'
         required: false
         default: 'https://mockia.in/?obs=1'
+      orientation:
+        description: 'Video format: Vertical 9:16 (YouTube Shorts Live) or Horizontal 16:9'
+        required: true
+        default: 'vertical_9x16'
+        type: choice
+        options:
+          - vertical_9x16
+          - horizontal_16x9
       auto_chain:
         description: 'Automatically chain next 5h 30m run for 24/7 cloud uptime'
         required: true
@@ -62,6 +70,7 @@ jobs:
           YOUTUBE_STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
           YOUTUBE_VIDEO_ID: ${{ inputs.video_id }}
           STREAM_PAGE_URL: ${{ inputs.stream_page_url || 'https://mockia.in/?obs=1' }}
+          STREAM_ORIENTATION: ${{ inputs.orientation || 'vertical_9x16' }}
           WORKER_MODE: ${{ inputs.mode == 'chat_only' && 'chat-only' || 'streaming' }}
           MAX_RUNTIME_SECONDS: '19500'
           STOP_SIGNAL_FILE: '/tmp/cloud-stream-stop'
@@ -80,12 +89,33 @@ jobs:
             exit 1
           fi
 
+          # Determine resolution & URL query for Vertical 9:16 vs Horizontal 16:9
+          if [ "$STREAM_ORIENTATION" = "horizontal_16x9" ]; then
+            STREAM_WIDTH=1280
+            STREAM_HEIGHT=720
+            STREAM_BITRATE="3000k"
+            STREAM_BUFSIZE="6000k"
+            TARGET_URL="$STREAM_PAGE_URL"
+          else
+            STREAM_WIDTH=720
+            STREAM_HEIGHT=1280
+            STREAM_BITRATE="2800k"
+            STREAM_BUFSIZE="5600k"
+            if [[ "$STREAM_PAGE_URL" == *"?"* ]]; then
+              TARGET_URL="${STREAM_PAGE_URL}&layout=vertical"
+            else
+              TARGET_URL="${STREAM_PAGE_URL}?obs=1&layout=vertical"
+            fi
+          fi
+          VIDEO_SIZE="${STREAM_WIDTH}x${STREAM_HEIGHT}"
+          echo "Stream format: ${STREAM_ORIENTATION} (${VIDEO_SIZE})"
+
           # 1. Start Zero-API-Key YouTube Live Chat -> Firestore Bridge in background
           node scripts/youtube-chat-bridge.mjs &
           BRIDGE_PID=$!
 
-          # 2. Start virtual 1280x720 HD display
-          Xvfb :99 -screen 0 1280x720x24 -ac +extension GLX +render -noreset &
+          # 2. Start virtual HD display matching target orientation
+          Xvfb :99 -screen 0 "${VIDEO_SIZE}x24" -ac +extension GLX +render -noreset &
           XVFB_PID=$!
           export DISPLAY=:99
           unset DBUS_SESSION_BUS_ADDRESS
@@ -93,7 +123,7 @@ jobs:
 
           # 3. Launch Chrome/Chromium in fullscreen kiosk mode with SwiftShader WebGL explicitly enabled
           CHROME_BIN=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
-          echo "Launching headless display browser: $CHROME_BIN -> $STREAM_PAGE_URL"
+          echo "Launching headless display browser: $CHROME_BIN -> $TARGET_URL (${VIDEO_SIZE})"
           rm -rf /tmp/chrome-live-profile
           "$CHROME_BIN" \
             --user-data-dir=/tmp/chrome-live-profile \
@@ -112,7 +142,7 @@ jobs:
             --hide-scrollbars \
             --force-device-scale-factor=1 \
             --kiosk \
-            --window-size=1280,720 \
+            --window-size="${STREAM_WIDTH},${STREAM_HEIGHT}" \
             --window-position=0,0 \
             --use-gl=angle \
             --use-angle=swiftshader \
@@ -120,7 +150,7 @@ jobs:
             --enable-unsafe-swiftshader \
             --ignore-gpu-blocklist \
             --autoplay-policy=no-user-gesture-required \
-            --app="$STREAM_PAGE_URL" >/tmp/chrome.log 2>&1 &
+            --app="$TARGET_URL" >/tmp/chrome.log 2>&1 &
           CHROME_PID=$!
           sleep 8
 
@@ -140,14 +170,15 @@ jobs:
           fi
 
           start_ffmpeg() {
-            echo "Starting FFmpeg RTMP stream to YouTube Live (1280x720 @ 24fps, 3000k)..."
+            echo "Starting FFmpeg RTMP stream to YouTube Live (${VIDEO_SIZE} @ 24fps, ${STREAM_BITRATE})..."
             ffmpeg -hide_banner -loglevel warning -stats -stats_period 30 \
-              -thread_queue_size 1024 -f x11grab -draw_mouse 0 -framerate 24 -video_size 1280x720 -i :99.0 \
+              -thread_queue_size 1024 -f x11grab -draw_mouse 0 -framerate 24 -video_size "$VIDEO_SIZE" -i :99.0 \
               -thread_queue_size 1024 -re -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 \
               -map 0:v:0 -map 1:a:0 \
               -c:v libx264 -preset veryfast -tune zerolatency \
+              -s "$VIDEO_SIZE" \
               -r 24 -g 48 -keyint_min 48 -sc_threshold 0 \
-              -b:v 3000k -maxrate 3000k -bufsize 6000k \
+              -b:v "$STREAM_BITRATE" -maxrate "$STREAM_BITRATE" -bufsize "$STREAM_BUFSIZE" \
               -pix_fmt yuv420p \
               -c:a aac -b:a 128k -ar 44100 \
               -flvflags no_duration_filesize \
@@ -189,4 +220,4 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${GH_TOKEN}" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/youtube-live-24x7.yml/dispatches" \
-            -d "{\"ref\":\"${GITHUB_REF_NAME}\",\"inputs\":{\"mode\":\"${{ inputs.mode || 'stream_and_chat' }}\",\"video_id\":\"${{ inputs.video_id }}\",\"stream_page_url\":\"${{ inputs.stream_page_url || 'https://mockia.in/?obs=1' }}\",\"auto_chain\":\"true\"}}"
+            -d "{\"ref\":\"${GITHUB_REF_NAME}\",\"inputs\":{\"mode\":\"${{ inputs.mode || 'stream_and_chat' }}\",\"video_id\":\"${{ inputs.video_id }}\",\"stream_page_url\":\"${{ inputs.stream_page_url || 'https://mockia.in/?obs=1' }}\",\"orientation\":\"${{ inputs.orientation || 'vertical_9x16' }}\",\"auto_chain\":\"true\"}}"
