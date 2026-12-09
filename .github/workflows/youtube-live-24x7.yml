@@ -57,6 +57,7 @@ jobs:
 
       - name: Run Zero-API-Key Chat Bridge + 24/7 Cloud RTMP Stream
         env:
+          FIREBASE_SERVICE_ACCOUNT_MOCKIA_13086: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MOCKIA_13086 }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MOCKIA_13086 || secrets.FIREBASE_SERVICE_ACCOUNT }}
           YOUTUBE_STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
           YOUTUBE_VIDEO_ID: ${{ inputs.video_id }}
@@ -143,7 +144,7 @@ jobs:
           kill "$FFMPEG_PID" "$CHROME_PID" "$XVFB_PID" "$BRIDGE_PID" 2>/dev/null || true
 
       - name: Self-Chain Next 24/7 Cloud Shift (unless stopped in Firebase)
-        if: ${{ always() && inputs.auto_chain != false }}
+        if: ${{ !cancelled() && inputs.auto_chain != false }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           STOP_SIGNAL_FILE: '/tmp/cloud-stream-stop'

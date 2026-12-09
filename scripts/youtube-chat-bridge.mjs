@@ -38,13 +38,16 @@ function base64Url(input) {
 // Parse Firebase Service Account JSON
 let serviceAccount;
 try {
-  const raw = process.env.FIREBASE_SERVICE_ACCOUNT || '';
+  const raw =
+    process.env.FIREBASE_SERVICE_ACCOUNT_MOCKIA_13086 ||
+    process.env.FIREBASE_SERVICE_ACCOUNT ||
+    '';
   if (!raw.trim()) {
-    throw new Error('FIREBASE_SERVICE_ACCOUNT secret is missing.');
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_MOCKIA_13086 secret is missing.');
   }
   serviceAccount = JSON.parse(raw);
 } catch (err) {
-  console.error('Failed to parse FIREBASE_SERVICE_ACCOUNT:', err.message);
+  console.error('Failed to parse FIREBASE_SERVICE_ACCOUNT_MOCKIA_13086:', err.message);
   process.exit(1);
 }
 

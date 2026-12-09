@@ -1,20 +1,10 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { initializeFirestore, memoryLocalCache, doc, getDocFromServer } from 'firebase/firestore';
+import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-
-// Initialize Firestore using the configured database ID with forced long polling and memory cache to guarantee instant connectivity in sandboxed iframe environments
-export const db = initializeFirestore(
-  app,
-  {
-    experimentalForceLongPolling: true,
-    localCache: memoryLocalCache(),
-  },
-  (firebaseConfig as any).firestoreDatabaseId || '(default)'
-);
-
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
 // Validate connection to Firestore backend on app boot
@@ -27,7 +17,7 @@ async function testConnection() {
     }
   }
 }
-testConnection();
+void testConnection().catch(() => {});
 
 export enum OperationType {
   CREATE = 'create',

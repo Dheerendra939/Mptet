@@ -151,9 +151,9 @@ export default function App() {
   useEffect(() => {
     if (route === 'dashboard') return;
     if (route === 'connect') {
-      trackPageVisit('/connect', 'YouTube Live Cloud Setup');
+      void trackPageVisit('/connect', 'YouTube Live Cloud Setup').catch(() => {});
     } else {
-      trackPageVisit('/', 'Live World Population Globe');
+      void trackPageVisit('/', 'Live World Population Globe').catch(() => {});
     }
   }, [route]);
 

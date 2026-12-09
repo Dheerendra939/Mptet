@@ -101,10 +101,29 @@ export default function YouTubeConnectPage({
     typeof window !== 'undefined' ? `${window.location.origin}/?obs=1` : 'https://mockia.in/?obs=1';
 
   const copyText = (key: string, text: string) => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text);
+    const markCopied = () => {
       setCopiedField(key);
       setTimeout(() => setCopiedField(null), 2200);
+    };
+    const fallbackCopy = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        markCopied();
+      } catch {
+        // Ignore if browser blocks programmatic copy
+      }
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(markCopied).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
     }
   };
 
@@ -132,8 +151,12 @@ export default function YouTubeConnectPage({
   };
 
   const handleSignOut = async () => {
-    await signOutAdmin();
-    setSuccessMsg('Signed out.');
+    try {
+      await signOutAdmin();
+      setSuccessMsg('Signed out.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to sign out.');
+    }
   };
 
   // Save Video URL + Enable 24/7 Cloud Stream directly in Firebase Firestore
@@ -592,11 +615,11 @@ export default function YouTubeConnectPage({
                       </button>
                     </div>
                     <div className="flex items-center justify-between bg-[#050b16] border border-white/10 rounded px-2.5 py-1.5">
-                      <span className="text-sky-300">FIREBASE_SERVICE_ACCOUNT</span>
+                      <span className="text-sky-300 truncate pr-2">FIREBASE_SERVICE_ACCOUNT_MOCKIA_13086</span>
                       <button
                         type="button"
-                        onClick={() => copyText('secret-fb', 'FIREBASE_SERVICE_ACCOUNT')}
-                        className="text-slate-400 hover:text-white cursor-pointer"
+                        onClick={() => copyText('secret-fb', 'FIREBASE_SERVICE_ACCOUNT_MOCKIA_13086')}
+                        className="text-slate-400 hover:text-white cursor-pointer shrink-0"
                       >
                         {copiedField === 'secret-fb' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                       </button>
