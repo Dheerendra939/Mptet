@@ -46,14 +46,14 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install headless display, Chromium, and FFmpeg (when streaming video)
+      - name: Install headless display, FFmpeg, and browser (when streaming video)
         if: ${{ inputs.mode != 'chat_only' }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            xvfb \
-            ffmpeg \
-            chromium-browser || sudo apt-get install -y --no-install-recommends xvfb ffmpeg chromium
+          sudo apt-get install -y --no-install-recommends xvfb ffmpeg
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends chromium || sudo apt-get install -y --no-install-recommends chromium-browser
+          fi
 
       - name: Run Zero-API-Key Chat Bridge + 24/7 Cloud RTMP Stream
         env:
@@ -88,36 +88,55 @@ jobs:
           Xvfb :99 -screen 0 1280x720x24 -ac +extension GLX +render -noreset &
           XVFB_PID=$!
           export DISPLAY=:99
+          unset DBUS_SESSION_BUS_ADDRESS
           sleep 2
 
-          # 3. Launch Chromium in fullscreen kiosk mode pointed at Firebase-hosted 3D Globe
-          CHROME_BIN=$(command -v chromium-browser || command -v chromium || command -v google-chrome)
+          # 3. Launch Chrome/Chromium in fullscreen kiosk mode with SwiftShader WebGL explicitly enabled
+          CHROME_BIN=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          echo "Launching headless display browser: $CHROME_BIN -> $STREAM_PAGE_URL"
           "$CHROME_BIN" \
             --no-sandbox \
+            --disable-gpu-sandbox \
             --disable-dev-shm-usage \
             --disable-infobars \
+            --no-first-run \
+            --no-default-browser-check \
+            --disable-notifications \
+            --disable-extensions \
+            --disable-sync \
+            --disable-background-networking \
+            --password-store=basic \
+            --use-mock-keychain \
+            --hide-scrollbars \
             --kiosk \
             --window-size=1280,720 \
             --window-position=0,0 \
             --use-gl=angle \
             --use-angle=swiftshader \
             --enable-webgl \
+            --enable-unsafe-swiftshader \
             --ignore-gpu-blocklist \
             --autoplay-policy=no-user-gesture-required \
-            "$STREAM_PAGE_URL" &
+            "$STREAM_PAGE_URL" >/tmp/chrome.log 2>&1 &
           CHROME_PID=$!
-          sleep 6
+          sleep 8
+
+          start_ffmpeg() {
+            ffmpeg -hide_banner -loglevel warning \
+              -probesize 32M -analyzeduration 10M \
+              -thread_queue_size 512 -f x11grab -draw_mouse 0 -framerate 24 -video_size 1280x720 -i :99.0 \
+              -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 \
+              -c:v libx264 -preset veryfast -tune zerolatency \
+              -r 24 -g 48 -keyint_min 48 -sc_threshold 0 \
+              -b:v 3000k -maxrate 3000k -bufsize 6000k \
+              -pix_fmt yuv420p \
+              -c:a aac -b:a 128k -ar 44100 \
+              -f flv "rtmps://a.rtmps.youtube.com/live2/${YOUTUBE_STREAM_KEY}" &
+            FFMPEG_PID=$!
+          }
 
           # 4. Stream Xvfb display + silent stereo AAC track to YouTube Live RTMPS
-          ffmpeg -hide_banner -loglevel warning \
-            -thread_queue_size 512 -f x11grab -framerate 24 -video_size 1280x720 -i :99.0 \
-            -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 \
-            -c:v libx264 -preset veryfast -tune zerolatency \
-            -b:v 3000k -maxrate 3000k -bufsize 6000k \
-            -pix_fmt yuv420p -g 48 \
-            -c:a aac -b:a 128k -ar 44100 \
-            -f flv "rtmps://a.rtmps.youtube.com/live2/${YOUTUBE_STREAM_KEY}" &
-          FFMPEG_PID=$!
+          start_ffmpeg
 
           # 5. Monitor until bridge finishes (5h 25m shift or Stop toggled in Firebase)
           while kill -0 "$BRIDGE_PID" 2>/dev/null; do
@@ -128,15 +147,7 @@ jobs:
             if ! kill -0 "$FFMPEG_PID" 2>/dev/null; then
               echo "FFmpeg exited, restarting RTMP pipeline..."
               sleep 3
-              ffmpeg -hide_banner -loglevel warning \
-                -thread_queue_size 512 -f x11grab -framerate 24 -video_size 1280x720 -i :99.0 \
-                -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 \
-                -c:v libx264 -preset veryfast -tune zerolatency \
-                -b:v 3000k -maxrate 3000k -bufsize 6000k \
-                -pix_fmt yuv420p -g 48 \
-                -c:a aac -b:a 128k -ar 44100 \
-                -f flv "rtmps://a.rtmps.youtube.com/live2/${YOUTUBE_STREAM_KEY}" &
-              FFMPEG_PID=$!
+              start_ffmpeg
             fi
             sleep 10
           done

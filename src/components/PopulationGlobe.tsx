@@ -193,7 +193,8 @@ export const PopulationGlobe: React.FC<PopulationGlobeProps> = ({
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
+        powerPreference: isSoftwareGl ? 'default' : 'high-performance',
+        failIfMajorPerformanceCaveat: false,
       });
     } catch {
       setWebglUnavailable(true);
